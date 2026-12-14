@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Android & Signing (NEVER commit keystores or local properties)
+local.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+captures/
+.cxx/
+
+# Inno Setup build outputs
+installer/windows/output/
+*.exe
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
