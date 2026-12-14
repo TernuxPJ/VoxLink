@@ -68,7 +68,7 @@ jobs:
 
       - name: Run shared unit tests & assemble Android debug APK
         shell: bash
-        run: gradle :shared:jvmTest :androidApp:assembleDebug --no-daemon
+        run: gradle :shared:test :androidApp:assembleDebug --no-daemon
 
   windows-ci:
     name: Windows Desktop Compile & Check
