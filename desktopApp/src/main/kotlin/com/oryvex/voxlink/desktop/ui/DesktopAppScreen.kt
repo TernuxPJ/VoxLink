@@ -1,12 +1,15 @@
 package com.oryvex.voxlink.desktop.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -70,9 +74,12 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
     val telemetry by server.telemetry.collectAsState()
     val outputDevices by server.outputDevices.collectAsState()
     val selectedDevice by server.selectedDevice.collectAsState()
+    val monitorEnabled by server.monitorEnabled.collectAsState()
+    val monitorDevice by server.monitorDevice.collectAsState()
     val lanIps by server.localLanIps.collectAsState()
 
     var deviceMenuExpanded by remember { mutableStateOf(false) }
+    var monitorMenuExpanded by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var copiedNotice by remember { mutableStateOf(false) }
 
@@ -81,11 +88,22 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
     val primaryLanIp = lanIps.firstOrNull() ?: "127.0.0.1"
     val adbCommand = "adb reverse tcp:${NetworkConstants.DEFAULT_TCP_USB_PORT} tcp:${NetworkConstants.DEFAULT_TCP_USB_PORT}"
 
+    val ambientGlow by animateColorAsState(
+        targetValue = when {
+            controlState.muted && connectionState is ConnectionState.Streaming -> VoxPalette.CrimsonDanger
+            connectionState is ConnectionState.Streaming -> VoxPalette.EmeraldActive
+            connectionState is ConnectionState.Error -> VoxPalette.CrimsonDanger
+            else -> VoxPalette.CobaltPrimary
+        },
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "desktopAmbientGlow"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VoxPalette.ObsidianBg)
-            .padding(20.dp),
+            .background(VoxPalette.screenBackgroundBrush(ambientGlow))
+            .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Top Header Bar
@@ -97,17 +115,17 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(VoxPalette.SurfaceElevated)
-                        .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(8.dp)),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VoxPalette.CobaltSurface)
+                        .border(1.dp, VoxPalette.CobaltPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = VoxLinkIcons.Mic,
                         contentDescription = null,
-                        tint = VoxPalette.CobaltPrimary,
-                        modifier = Modifier.size(19.dp)
+                        tint = VoxPalette.CobaltGlow,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -122,10 +140,13 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                                 "Receiving ${st.transportMode.label} stream from ${st.remoteEndpoint}"
                             is ConnectionState.Listening ->
                                 "Listening on LAN UDP ${NetworkConstants.DEFAULT_UDP_AUDIO_PORT} and USB TCP ${NetworkConstants.DEFAULT_TCP_USB_PORT}"
+                            is ConnectionState.Connecting ->
+                                "Starting audio router..."
                             is ConnectionState.Error -> st.message
                             else -> "Windows Virtual Microphone Audio Router"
                         },
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (connectionState is ConnectionState.Error) VoxPalette.CrimsonDanger else VoxPalette.TextSecondary
                     )
                 }
             }
@@ -138,9 +159,9 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(VoxPalette.SurfaceElevated)
-                        .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
+                        .background(VoxPalette.SurfaceSubtle)
+                        .border(1.dp, VoxPalette.BorderCrisp, CircleShape)
                         .clickable { showAboutDialog = true },
                     contentAlignment = Alignment.Center
                 ) {
@@ -199,24 +220,24 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                     }
                 }
 
-                // Output Device Routing Card (VB-Cable / Virtual Audio Cable)
+                // Output Device Routing Card (VB-Cable / Virtual Audio Cable + Self-Monitor)
                 VoxCard(
                     title = "AUDIO OUTPUT ROUTING",
                     icon = VoxLinkIcons.Speaker,
                     trailing = {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(CircleShape)
                                 .background(VoxPalette.SurfaceSubtle)
-                                .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(6.dp))
+                                .border(1.dp, VoxPalette.BorderCrisp, CircleShape)
                                 .clickable { server.refreshDevicesAndNetwork() }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = VoxLinkIcons.Refresh,
                                 contentDescription = "Refresh",
-                                tint = VoxPalette.CobaltPrimary,
+                                tint = VoxPalette.CobaltGlow,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(Modifier.width(5.dp))
@@ -232,11 +253,11 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(VoxPalette.ObsidianBg)
-                                .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(VoxPalette.ObsidianBg.copy(alpha = 0.85f))
+                                .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(12.dp))
                                 .clickable { deviceMenuExpanded = true }
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                                .padding(horizontal = 13.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -251,14 +272,22 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                                     )
                                     if (selectedDevice.isVirtualCable) {
                                         Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "VIRTUAL CABLE",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = VoxPalette.EmeraldActive
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(VoxPalette.EmeraldSurface)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "VIRTUAL CABLE",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = VoxPalette.EmeraldActive
+                                            )
+                                        }
                                     }
                                 }
                                 if (selectedDevice.description.isNotBlank()) {
+                                    Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = selectedDevice.description,
                                         style = MaterialTheme.typography.bodySmall,
@@ -280,7 +309,7 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                             onDismissRequest = { deviceMenuExpanded = false },
                             modifier = Modifier
                                 .background(VoxPalette.SurfaceElevated)
-                                .border(1.dp, VoxPalette.BorderCrisp)
+                                .border(1.dp, VoxPalette.BorderSpecular)
                         ) {
                             outputDevices.forEach { dev ->
                                 DropdownMenuItem(
@@ -312,9 +341,136 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         }
                     }
 
+                    Spacer(Modifier.height(10.dp))
+
+                    // Self-Monitor (Hear Myself) ON / OFF Toggle + Monitor Device Selector
+                    val monitorBorder by animateColorAsState(
+                        targetValue = if (monitorEnabled) VoxPalette.EmeraldActive.copy(alpha = 0.65f) else VoxPalette.BorderCrisp,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        label = "monBorder"
+                    )
+                    val monitorBadgeBg by animateColorAsState(
+                        targetValue = if (monitorEnabled) VoxPalette.EmeraldActive else VoxPalette.SurfaceSubtle,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        label = "monBadgeBg"
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VoxPalette.ObsidianBg.copy(alpha = 0.85f))
+                            .border(1.dp, monitorBorder, RoundedCornerShape(12.dp))
+                            .clickable { server.setMonitorEnabled(!monitorEnabled) }
+                            .padding(horizontal = 13.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = VoxLinkIcons.Speaker,
+                                contentDescription = null,
+                                tint = if (monitorEnabled) VoxPalette.EmeraldActive else VoxPalette.TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Column {
+                                Text(
+                                    text = "Hear Myself (Self-Monitor)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = VoxPalette.TextPrimary
+                                )
+                                Text(
+                                    text = if (monitorEnabled) "Playing back to ${monitorDevice.name}" else "Off — audio goes only to selected output",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VoxPalette.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(monitorBadgeBg)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (monitorEnabled) "ON" else "OFF",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (monitorEnabled) VoxPalette.ObsidianBg else VoxPalette.TextSecondary
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = monitorEnabled,
+                        enter = fadeIn(tween(220)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(160)) + shrinkVertically(tween(180, easing = FastOutSlowInEasing))
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(8.dp))
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(VoxPalette.SurfaceSubtle)
+                                        .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(10.dp))
+                                        .clickable { monitorMenuExpanded = true }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Monitor Device: ${monitorDevice.name}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = VoxPalette.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = VoxLinkIcons.ChevronDown,
+                                        contentDescription = null,
+                                        tint = VoxPalette.TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = monitorMenuExpanded,
+                                    onDismissRequest = { monitorMenuExpanded = false },
+                                    modifier = Modifier
+                                        .background(VoxPalette.SurfaceElevated)
+                                        .border(1.dp, VoxPalette.BorderSpecular)
+                                ) {
+                                    outputDevices.forEach { dev ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = dev.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = VoxPalette.TextPrimary
+                                                )
+                                            },
+                                            onClick = {
+                                                server.selectMonitorDevice(dev)
+                                                monitorMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Select CABLE Input (VB-Audio Virtual Cable) to expose your phone mic as CABLE Output in Discord, OBS, Zoom, or Windows Sound Settings.",
+                        text = "Select CABLE Input (VB-Audio Virtual Cable) as Primary Output, then pick CABLE Output as your Microphone in Discord, Telegram, OBS, or Zoom.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VoxPalette.TextSecondary
                     )
@@ -329,15 +485,15 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(VoxPalette.ObsidianBg)
-                                .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(8.dp))
-                                .padding(10.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(VoxPalette.ObsidianBg.copy(alpha = 0.85f))
+                                .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(12.dp))
+                                .padding(12.dp)
                         ) {
                             Text(
                                 text = "WI-FI LAN (AUTO-DISCOVERY ENABLED)",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VoxPalette.CobaltPrimary
+                                color = VoxPalette.CobaltGlow
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -350,10 +506,10 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(VoxPalette.ObsidianBg)
-                                .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(8.dp))
-                                .padding(10.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(VoxPalette.ObsidianBg.copy(alpha = 0.85f))
+                                .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(12.dp))
+                                .padding(12.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -367,14 +523,14 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                                 )
                                 Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
+                                        .clip(CircleShape)
                                         .background(VoxPalette.SurfaceSubtle)
-                                        .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(5.dp))
+                                        .border(1.dp, VoxPalette.BorderCrisp, CircleShape)
                                         .clickable {
                                             clipboard.setText(AnnotatedString(adbCommand))
                                             copiedNotice = true
                                         }
-                                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
@@ -418,7 +574,7 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         telemetry = telemetry,
                         muted = controlState.muted
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     VoxTelemetryStrip(telemetry = telemetry)
 
                     Spacer(Modifier.height(10.dp))
@@ -456,7 +612,7 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         onValueChange = { v ->
                             server.updateControl { it.copy(gainDb = v) }
                         },
-                        accentColor = VoxPalette.CobaltPrimary
+                        accentColor = VoxPalette.CobaltGlow
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -476,7 +632,7 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         accentColor = VoxPalette.EmeraldActive
                     )
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
 
                     Text(
                         text = "SAMPLE RATE",
@@ -493,7 +649,7 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
                         }
                     )
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     Text(
                         text = "JITTER BUFFER LATENCY MODE",
@@ -524,18 +680,19 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
             containerColor = VoxPalette.SurfaceElevated,
             titleContentColor = VoxPalette.TextPrimary,
             textContentColor = VoxPalette.TextSecondary,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("${BuildVersion.APP_NAME} v${BuildVersion.VERSION_NAME}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Version Code: ${BuildVersion.VERSION_CODE}")
                     Text("Engine: 100% Kotlin Multiplatform + Compose Desktop")
-                    Text("Audio Output: javax.sound.sampled.SourceDataLine (16-bit PCM)")
+                    Text("Audio Output: Stereo/Mono 16-bit PCM SourceDataLine + Live Self-Monitor")
                     Text("Network: Java NIO UDP LAN (${NetworkConstants.DEFAULT_UDP_AUDIO_PORT}) & USB ADB TCP (${NetworkConstants.DEFAULT_TCP_USB_PORT})")
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showAboutDialog = false }) {
-                    Text("Close", color = VoxPalette.CobaltPrimary)
+                    Text("Close", color = VoxPalette.CobaltGlow)
                 }
             }
         )

@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.DataInputStream
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -47,13 +49,17 @@ import java.util.concurrent.atomic.AtomicLong
  *  - UDP NIO LAN Discovery Responder (port 47822)
  *  - TCP NIO USB/ADB Receiver (port 47821)
  *  - Feeds incoming PCM frames into [JitterBuffer] and drains them to [WindowsAudioOutput]
+ *  - Optional Self-Monitor (Hear Myself) secondary output with live ON/OFF toggle
+ *  - All audio/socket lifecycle actions run asynchronously on Dispatchers.IO (never blocks UI)
  */
 class WindowsStreamServer {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lifecycleMutex = Mutex()
     private val jitterBuffer = JitterBuffer(LatencyMode.BALANCED)
     private val dsp = DspProcessor(barCount = 24)
     private val audioOutput = WindowsAudioOutput()
+    private val monitorOutput = WindowsAudioOutput()
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -70,6 +76,12 @@ class WindowsStreamServer {
     private val _selectedDevice = MutableStateFlow(_outputDevices.value.first())
     val selectedDevice: StateFlow<AudioOutputDevice> = _selectedDevice.asStateFlow()
 
+    private val _monitorEnabled = MutableStateFlow(false)
+    val monitorEnabled: StateFlow<Boolean> = _monitorEnabled.asStateFlow()
+
+    private val _monitorDevice = MutableStateFlow(pickDefaultMonitorDevice(_outputDevices.value))
+    val monitorDevice: StateFlow<AudioOutputDevice> = _monitorDevice.asStateFlow()
+
     private val _localLanIps = MutableStateFlow(resolveLanIpv4Addresses())
     val localLanIps: StateFlow<List<String>> = _localLanIps.asStateFlow()
 
@@ -81,19 +93,60 @@ class WindowsStreamServer {
     private var serverJobs = mutableListOf<Job>()
 
     fun refreshDevicesAndNetwork() {
-        val refreshed = WindowsAudioOutput.enumerateOutputDevices()
-        _outputDevices.value = refreshed
-        val currentId = _selectedDevice.value.id
-        _selectedDevice.value = refreshed.firstOrNull { it.id == currentId } ?: refreshed.first()
-        _localLanIps.value = resolveLanIpv4Addresses()
+        scope.launch {
+            val refreshed = WindowsAudioOutput.enumerateOutputDevices()
+            _outputDevices.value = refreshed
+
+            val currentId = _selectedDevice.value.id
+            _selectedDevice.value = refreshed.firstOrNull { it.id == currentId } ?: refreshed.first()
+
+            val currentMonId = _monitorDevice.value.id
+            _monitorDevice.value = refreshed.firstOrNull { it.id == currentMonId }
+                ?: pickDefaultMonitorDevice(refreshed)
+
+            _localLanIps.value = resolveLanIpv4Addresses()
+        }
     }
 
     fun selectOutputDevice(device: AudioOutputDevice) {
         _selectedDevice.value = device
-        if (_connectionState.value.isActive) {
-            runCatching {
-                val ctrl = _controlState.value
-                audioOutput.open(device, ctrl.sampleRate, ctrl.latencyMode)
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (_connectionState.value.isActive) {
+                    val ctrl = _controlState.value
+                    runCatching {
+                        audioOutput.open(device, ctrl.sampleRate, ctrl.latencyMode)
+                    }.onFailure { err ->
+                        _connectionState.value = ConnectionState.Error(err.message ?: "Failed to open audio device")
+                    }
+                    syncMonitorLineLocked(ctrl.sampleRate, ctrl.latencyMode)
+                }
+            }
+        }
+    }
+
+    fun setMonitorEnabled(enabled: Boolean) {
+        _monitorEnabled.value = enabled
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (_connectionState.value.isActive) {
+                    val ctrl = _controlState.value
+                    syncMonitorLineLocked(ctrl.sampleRate, ctrl.latencyMode)
+                } else if (!enabled) {
+                    monitorOutput.close()
+                }
+            }
+        }
+    }
+
+    fun selectMonitorDevice(device: AudioOutputDevice) {
+        _monitorDevice.value = device
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (_connectionState.value.isActive && _monitorEnabled.value) {
+                    val ctrl = _controlState.value
+                    syncMonitorLineLocked(ctrl.sampleRate, ctrl.latencyMode)
+                }
             }
         }
     }
@@ -108,8 +161,15 @@ class WindowsStreamServer {
         if ((prev.sampleRate != next.sampleRate || prev.latencyMode != next.latencyMode) &&
             _connectionState.value.isActive
         ) {
-            runCatching {
-                audioOutput.open(_selectedDevice.value, next.sampleRate, next.latencyMode)
+            scope.launch {
+                lifecycleMutex.withLock {
+                    if (_connectionState.value.isActive) {
+                        runCatching {
+                            audioOutput.open(_selectedDevice.value, next.sampleRate, next.latencyMode)
+                        }
+                        syncMonitorLineLocked(next.sampleRate, next.latencyMode)
+                    }
+                }
             }
         }
     }
@@ -118,28 +178,52 @@ class WindowsStreamServer {
         udpPort: Int = NetworkConstants.DEFAULT_UDP_AUDIO_PORT,
         tcpPort: Int = NetworkConstants.DEFAULT_TCP_USB_PORT
     ) {
-        stop()
-        jitterBuffer.reset()
-        jitterBuffer.configure(_controlState.value.latencyMode)
-        lastPacketAtMs.set(0L)
+        _connectionState.value = ConnectionState.Connecting
+        scope.launch {
+            lifecycleMutex.withLock {
+                stopInternalLocked(resetState = false)
+                jitterBuffer.reset()
+                jitterBuffer.configure(_controlState.value.latencyMode)
+                lastPacketAtMs.set(0L)
 
-        try {
-            val ctrl = _controlState.value
-            audioOutput.open(_selectedDevice.value, ctrl.sampleRate, ctrl.latencyMode)
-            _connectionState.value = ConnectionState.Listening
+                try {
+                    val ctrl = _controlState.value
+                    audioOutput.open(_selectedDevice.value, ctrl.sampleRate, ctrl.latencyMode)
+                    syncMonitorLineLocked(ctrl.sampleRate, ctrl.latencyMode)
+                    _connectionState.value = ConnectionState.Listening
 
-            serverJobs += scope.launch { runDiscoveryResponder(udpPort) }
-            serverJobs += scope.launch { runUdpReceiver(udpPort) }
-            serverJobs += scope.launch { runTcpReceiver(tcpPort) }
-            serverJobs += scope.launch { runAudioPlaybackLoop() }
-            serverJobs += scope.launch { runWatchdogLoop() }
-        } catch (e: Exception) {
-            stop()
-            _connectionState.value = ConnectionState.Error(e.message ?: "Failed to start receiver")
+                    serverJobs += scope.launch { runDiscoveryResponder(udpPort) }
+                    serverJobs += scope.launch { runUdpReceiver(udpPort) }
+                    serverJobs += scope.launch { runTcpReceiver(tcpPort) }
+                    serverJobs += scope.launch { runAudioPlaybackLoop() }
+                    serverJobs += scope.launch { runWatchdogLoop() }
+                } catch (e: Exception) {
+                    stopInternalLocked(resetState = false)
+                    _connectionState.value = ConnectionState.Error(e.message ?: "Failed to start receiver")
+                }
+            }
         }
     }
 
     fun stop() {
+        _connectionState.value = ConnectionState.Disconnected
+        scope.launch {
+            lifecycleMutex.withLock {
+                stopInternalLocked(resetState = true)
+            }
+        }
+    }
+
+    fun shutdown() {
+        runCatching { udpChannel?.close() }
+        runCatching { discoveryChannel?.close() }
+        runCatching { tcpServerChannel?.close() }
+        audioOutput.close()
+        monitorOutput.close()
+        scope.cancel()
+    }
+
+    private fun stopInternalLocked(resetState: Boolean) {
         serverJobs.forEach { it.cancel() }
         serverJobs.clear()
         runCatching { udpChannel?.close() }
@@ -149,14 +233,24 @@ class WindowsStreamServer {
         discoveryChannel = null
         tcpServerChannel = null
         audioOutput.close()
+        monitorOutput.close()
         jitterBuffer.reset()
         _telemetry.value = StreamTelemetry()
-        _connectionState.value = ConnectionState.Disconnected
+        if (resetState) {
+            _connectionState.value = ConnectionState.Disconnected
+        }
     }
 
-    fun shutdown() {
-        stop()
-        scope.cancel()
+    private fun syncMonitorLineLocked(sampleRate: SampleRate, latencyMode: LatencyMode) {
+        val monDev = _monitorDevice.value
+        val shouldOpen = _monitorEnabled.value && monDev.id != _selectedDevice.value.id
+        if (shouldOpen) {
+            runCatching {
+                monitorOutput.open(monDev, sampleRate, latencyMode)
+            }
+        } else {
+            monitorOutput.close()
+        }
     }
 
     private suspend fun runDiscoveryResponder(audioPort: Int) {
@@ -327,8 +421,16 @@ class WindowsStreamServer {
         val incomingRate = SampleRate.fromHz(packet.sampleRateHz)
         if (_controlState.value.sampleRate != incomingRate) {
             _controlState.update { it.copy(sampleRate = incomingRate) }
-            runCatching {
-                audioOutput.open(_selectedDevice.value, incomingRate, _controlState.value.latencyMode)
+            scope.launch {
+                lifecycleMutex.withLock {
+                    if (_connectionState.value.isActive) {
+                        val latencyMode = _controlState.value.latencyMode
+                        runCatching {
+                            audioOutput.open(_selectedDevice.value, incomingRate, latencyMode)
+                        }
+                        syncMonitorLineLocked(incomingRate, latencyMode)
+                    }
+                }
             }
         }
 
@@ -359,6 +461,9 @@ class WindowsStreamServer {
             )
 
             audioOutput.writePcm(pcm, 0, pcm.size)
+            if (_monitorEnabled.value && _monitorDevice.value.id != _selectedDevice.value.id) {
+                monitorOutput.writePcm(pcm, 0, pcm.size)
+            }
 
             val stats = jitterBuffer.snapshotStats()
             val bitrateKbps = (packet.sampleRateHz * 16) / 1000
@@ -394,6 +499,10 @@ class WindowsStreamServer {
     }
 
     companion object {
+        private fun pickDefaultMonitorDevice(devices: List<AudioOutputDevice>): AudioOutputDevice {
+            return devices.firstOrNull { !it.isVirtualCable } ?: devices.first()
+        }
+
         fun resolveLanIpv4Addresses(): List<String> {
             val results = mutableListOf<String>()
             runCatching {

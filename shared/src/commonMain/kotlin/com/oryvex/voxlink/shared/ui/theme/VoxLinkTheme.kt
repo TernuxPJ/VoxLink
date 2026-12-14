@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -21,22 +22,44 @@ import com.oryvex.voxlink.shared.resources.roboto_mono_regular
 import org.jetbrains.compose.resources.Font
 
 object VoxPalette {
-    val ObsidianBg = Color(0xFF06080C)
-    val SurfaceElevated = Color(0xFF0E121A)
-    val SurfaceSubtle = Color(0xFF141A26)
-    val BorderCrisp = Color(0xFF1E2633)
+    val ObsidianBg = Color(0xFF05070B)
+    val ObsidianDeep = Color(0xFF080C14)
+    val SurfaceElevated = Color(0xFF0D121D)
+    val SurfaceCardTop = Color(0xFF121928)
+    val SurfaceCardBottom = Color(0xFF0B1019)
+    val SurfaceSubtle = Color(0xFF151D2E)
+    val BorderCrisp = Color(0xFF1F2A3F)
+    val BorderSpecular = Color(0xFF2D3C59)
 
-    val CobaltPrimary = Color(0xFF0A6CFF)
-    val CobaltPressed = Color(0xFF0858D6)
-    val EmeraldActive = Color(0xFF34C759)
-    val EmeraldSurface = Color(0xFF0E2417)
-    val CrimsonDanger = Color(0xFFFF3B30)
-    val CrimsonSurface = Color(0xFF291112)
-    val AmberWarn = Color(0xFFF5A623)
+    val CobaltPrimary = Color(0xFF1A7BFF)
+    val CobaltGlow = Color(0xFF479BFF)
+    val CobaltPressed = Color(0xFF0D5EDB)
+    val CobaltSurface = Color(0xFF0C1D3A)
+    val EmeraldActive = Color(0xFF2EE58B)
+    val EmeraldSurface = Color(0xFF0B251B)
+    val CrimsonDanger = Color(0xFFFF4557)
+    val CrimsonSurface = Color(0xFF2B1117)
+    val AmberWarn = Color(0xFFFFB020)
 
-    val TextPrimary = Color(0xFFF2F5FA)
-    val TextSecondary = Color(0xFF8B95A8)
-    val TextMuted = Color(0xFF5A6478)
+    val TextPrimary = Color(0xFFF4F7FC)
+    val TextSecondary = Color(0xFF93A0B8)
+    val TextMuted = Color(0xFF5D6A82)
+
+    fun screenBackgroundBrush(glowColor: Color): Brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to glowColor.copy(alpha = 0.14f),
+            0.28f to ObsidianDeep,
+            1.0f to ObsidianBg
+        )
+    )
+
+    fun cardSurfaceBrush(): Brush = Brush.verticalGradient(
+        colors = listOf(SurfaceCardTop, SurfaceCardBottom)
+    )
+
+    fun cardBorderBrush(): Brush = Brush.verticalGradient(
+        colors = listOf(BorderSpecular.copy(alpha = 0.72f), BorderCrisp.copy(alpha = 0.55f))
+    )
 }
 
 private val VoxDarkColorScheme = darkColorScheme(
@@ -85,49 +108,50 @@ private fun buildVoxTypography(): Typography {
     return Typography(
         headlineSmall = TextStyle(
             fontFamily = displayFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            letterSpacing = (-0.2).sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = 21.sp,
+            letterSpacing = (-0.3).sp,
             color = VoxPalette.TextPrimary
         ),
         titleMedium = TextStyle(
             fontFamily = sansFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
-            letterSpacing = 0.sp,
+            letterSpacing = (-0.1).sp,
             color = VoxPalette.TextPrimary
         ),
         titleSmall = TextStyle(
             fontFamily = sansFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
-            letterSpacing = 0.2.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            letterSpacing = 0.7.sp,
             color = VoxPalette.TextSecondary
         ),
         bodyMedium = TextStyle(
             fontFamily = sansFamily,
-            fontWeight = FontWeight.Normal,
-            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.5.sp,
             color = VoxPalette.TextPrimary
         ),
         bodySmall = TextStyle(
             fontFamily = sansFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 12.sp,
+            lineHeight = 17.sp,
             color = VoxPalette.TextSecondary
         ),
         labelMedium = TextStyle(
             fontFamily = monoFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 12.sp,
-            letterSpacing = 0.3.sp,
+            letterSpacing = 0.25.sp,
             color = VoxPalette.TextPrimary
         ),
         labelSmall = TextStyle(
             fontFamily = monoFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            letterSpacing = 0.4.sp,
+            fontSize = 10.5.sp,
+            letterSpacing = 0.5.sp,
             color = VoxPalette.TextSecondary
         )
     )

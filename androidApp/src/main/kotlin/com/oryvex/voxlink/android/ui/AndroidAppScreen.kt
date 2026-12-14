@@ -1,12 +1,15 @@
 package com.oryvex.voxlink.android.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -93,6 +97,17 @@ fun AndroidAppScreen(
     val coroutineScope = rememberCoroutineScope()
     val isStreaming = connectionState is ConnectionState.Streaming || connectionState is ConnectionState.Connecting
 
+    val ambientGlow by animateColorAsState(
+        targetValue = when {
+            controlState.muted && connectionState is ConnectionState.Streaming -> VoxPalette.CrimsonDanger
+            connectionState is ConnectionState.Streaming -> VoxPalette.EmeraldActive
+            connectionState is ConnectionState.Error -> VoxPalette.CrimsonDanger
+            else -> VoxPalette.CobaltPrimary
+        },
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "androidAmbientGlow"
+    )
+
     LaunchedEffect(transportMode) {
         if (transportMode == TransportMode.USB_ADB_TCP) {
             hostInput = NetworkConstants.LOOPBACK_HOST
@@ -120,11 +135,11 @@ fun AndroidAppScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VoxPalette.ObsidianBg)
+            .background(VoxPalette.screenBackgroundBrush(ambientGlow))
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header Bar
         Row(
@@ -135,17 +150,17 @@ fun AndroidAppScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(VoxPalette.SurfaceElevated)
-                        .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(8.dp)),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VoxPalette.CobaltSurface)
+                        .border(1.dp, VoxPalette.CobaltPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = VoxLinkIcons.Mic,
                         contentDescription = null,
-                        tint = VoxPalette.CobaltPrimary,
-                        modifier = Modifier.size(18.dp)
+                        tint = VoxPalette.CobaltGlow,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Spacer(Modifier.width(10.dp))
@@ -168,10 +183,10 @@ fun AndroidAppScreen(
                 VoxStatusPill(state = connectionState, muted = controlState.muted)
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(VoxPalette.SurfaceElevated)
-                        .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(6.dp))
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(VoxPalette.SurfaceSubtle)
+                        .border(1.dp, VoxPalette.BorderCrisp, CircleShape)
                         .clickable { showAboutDialog = true },
                     contentAlignment = Alignment.Center
                 ) {
@@ -188,8 +203,8 @@ fun AndroidAppScreen(
         // Permission banner if RECORD_AUDIO not granted
         AnimatedVisibility(
             visible = !hasMicPermission,
-            enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) + scaleIn(tween(200), initialScale = 0.97f),
-            exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) + scaleOut(tween(150), targetScale = 0.97f)
+            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) + shrinkVertically(tween(160))
         ) {
             VoxCard {
                 Text(
@@ -211,16 +226,16 @@ fun AndroidAppScreen(
         // Error banner
         AnimatedVisibility(
             visible = connectionState is ConnectionState.Error,
-            enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.97f),
-            exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.97f)
+            enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
         ) {
             val err = (connectionState as? ConnectionState.Error)?.message.orEmpty()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(VoxPalette.CrimsonSurface)
-                    .border(1.dp, VoxPalette.CrimsonDanger, RoundedCornerShape(8.dp))
+                    .border(1.dp, VoxPalette.CrimsonDanger.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -241,9 +256,9 @@ fun AndroidAppScreen(
                 telemetry = telemetry,
                 muted = controlState.muted
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             VoxTelemetryStrip(telemetry = telemetry)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Primary Controls Row: Connect/Disconnect + Mute
             Row(
@@ -292,9 +307,9 @@ fun AndroidAppScreen(
                 if (transportMode == TransportMode.WIFI_UDP && !isStreaming) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(CircleShape)
                             .background(VoxPalette.SurfaceSubtle)
-                            .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(6.dp))
+                            .border(1.dp, VoxPalette.BorderCrisp, CircleShape)
                             .clickable(enabled = !isScanning) {
                                 coroutineScope.launch {
                                     isScanning = true
@@ -302,13 +317,13 @@ fun AndroidAppScreen(
                                     isScanning = false
                                 }
                             }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = VoxLinkIcons.Refresh,
                             contentDescription = "Scan LAN",
-                            tint = VoxPalette.CobaltPrimary,
+                            tint = VoxPalette.CobaltGlow,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(Modifier.width(5.dp))
@@ -331,79 +346,91 @@ fun AndroidAppScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            if (transportMode == TransportMode.WIFI_UDP && discoveredHosts.isNotEmpty()) {
-                Text(
-                    text = "DISCOVERED ON LAN",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VoxPalette.TextMuted
-                )
-                Spacer(Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    discoveredHosts.forEach { host ->
-                        val selected = hostInput == host.ipAddress
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) VoxPalette.SurfaceSubtle else VoxPalette.ObsidianBg)
-                                .border(
-                                    1.dp,
-                                    if (selected) VoxPalette.CobaltPrimary else VoxPalette.BorderCrisp,
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .clickable(enabled = !isStreaming) {
-                                    hostInput = host.ipAddress
-                                    portInput = host.audioPort.toString()
+            AnimatedVisibility(
+                visible = transportMode == TransportMode.WIFI_UDP && discoveredHosts.isNotEmpty(),
+                enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
+            ) {
+                Column {
+                    Text(
+                        text = "DISCOVERED ON LAN",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VoxPalette.TextMuted
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        discoveredHosts.forEach { host ->
+                            val selected = hostInput == host.ipAddress
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) VoxPalette.CobaltSurface else VoxPalette.ObsidianBg.copy(alpha = 0.85f))
+                                    .border(
+                                        1.dp,
+                                        if (selected) VoxPalette.CobaltPrimary else VoxPalette.BorderCrisp,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable(enabled = !isStreaming) {
+                                        hostInput = host.ipAddress
+                                        portInput = host.audioPort.toString()
+                                    }
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = host.hostName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = VoxPalette.TextPrimary
+                                    )
+                                    Text(
+                                        text = "${host.ipAddress}:${host.audioPort}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VoxPalette.TextSecondary
+                                    )
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
                                 Text(
-                                    text = host.hostName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = VoxPalette.TextPrimary
-                                )
-                                Text(
-                                    text = "${host.ipAddress}:${host.audioPort}",
+                                    text = "v${host.versionName}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VoxPalette.TextSecondary
+                                    color = VoxPalette.EmeraldActive
                                 )
                             }
-                            Text(
-                                text = "v${host.versionName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VoxPalette.EmeraldActive
-                            )
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(12.dp))
             }
 
-            if (transportMode == TransportMode.USB_ADB_TCP) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(VoxPalette.ObsidianBg)
-                        .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(8.dp))
-                        .padding(10.dp)
-                ) {
-                    Text(
-                        text = "USB ADB REVERSE MODE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VoxPalette.CobaltPrimary
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Run on Windows PC: adb reverse tcp:47821 tcp:47821",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VoxPalette.TextPrimary
-                    )
+            AnimatedVisibility(
+                visible = transportMode == TransportMode.USB_ADB_TCP,
+                enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
+            ) {
+                Column {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VoxPalette.ObsidianBg.copy(alpha = 0.85f))
+                            .border(1.dp, VoxPalette.BorderCrisp, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "USB ADB REVERSE MODE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VoxPalette.CobaltGlow
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Run on Windows PC: adb reverse tcp:47821 tcp:47821",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VoxPalette.TextPrimary
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(10.dp))
             }
 
             Row(
@@ -415,12 +442,13 @@ fun AndroidAppScreen(
                     onValueChange = { hostInput = it },
                     enabled = !isStreaming,
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     label = { Text("Host IP") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VoxPalette.CobaltPrimary,
                         unfocusedBorderColor = VoxPalette.BorderCrisp,
-                        focusedContainerColor = VoxPalette.ObsidianBg,
-                        unfocusedContainerColor = VoxPalette.ObsidianBg,
+                        focusedContainerColor = VoxPalette.ObsidianBg.copy(alpha = 0.85f),
+                        unfocusedContainerColor = VoxPalette.ObsidianBg.copy(alpha = 0.85f),
                         focusedTextColor = VoxPalette.TextPrimary,
                         unfocusedTextColor = VoxPalette.TextPrimary
                     ),
@@ -432,13 +460,14 @@ fun AndroidAppScreen(
                     onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
                     enabled = !isStreaming,
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     label = { Text("Port") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VoxPalette.CobaltPrimary,
                         unfocusedBorderColor = VoxPalette.BorderCrisp,
-                        focusedContainerColor = VoxPalette.ObsidianBg,
-                        unfocusedContainerColor = VoxPalette.ObsidianBg,
+                        focusedContainerColor = VoxPalette.ObsidianBg.copy(alpha = 0.85f),
+                        unfocusedContainerColor = VoxPalette.ObsidianBg.copy(alpha = 0.85f),
                         focusedTextColor = VoxPalette.TextPrimary,
                         unfocusedTextColor = VoxPalette.TextPrimary
                     ),
@@ -460,7 +489,7 @@ fun AndroidAppScreen(
                 onValueChange = { v ->
                     VoxServiceStateHolder.updateControl { it.copy(gainDb = v) }
                 },
-                accentColor = VoxPalette.CobaltPrimary
+                accentColor = VoxPalette.CobaltGlow
             )
 
             Spacer(Modifier.height(6.dp))
@@ -480,7 +509,7 @@ fun AndroidAppScreen(
                 accentColor = VoxPalette.EmeraldActive
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             Text(
                 text = "SAMPLE RATE",
@@ -498,7 +527,7 @@ fun AndroidAppScreen(
                 enabled = !isStreaming
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             Text(
                 text = "LATENCY MODE",
@@ -516,7 +545,7 @@ fun AndroidAppScreen(
                 enabled = !isStreaming
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -555,12 +584,17 @@ fun AndroidAppScreen(
         Spacer(Modifier.height(8.dp))
     }
 
-    if (showAboutDialog) {
+    AnimatedVisibility(
+        visible = showAboutDialog,
+        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) + scaleIn(tween(180), initialScale = 0.96f),
+        exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) + scaleOut(tween(140), targetScale = 0.96f)
+    ) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
             containerColor = VoxPalette.SurfaceElevated,
             titleContentColor = VoxPalette.TextPrimary,
             textContentColor = VoxPalette.TextSecondary,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("${BuildVersion.APP_NAME} v${BuildVersion.VERSION_NAME}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -572,7 +606,7 @@ fun AndroidAppScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAboutDialog = false }) {
-                    Text("Close", color = VoxPalette.CobaltPrimary)
+                    Text("Close", color = VoxPalette.CobaltGlow)
                 }
             }
         )

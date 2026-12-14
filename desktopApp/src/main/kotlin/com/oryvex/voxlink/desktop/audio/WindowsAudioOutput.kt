@@ -17,77 +17,141 @@ data class AudioOutputDevice(
 )
 
 /**
- * Manages Windows audio output routing via javax.sound.sampled.SourceDataLine
- * with low-latency buffer tuning and automatic VB-Cable / Virtual Audio Cable detection.
+ * Manages Windows audio output routing via javax.sound.sampled.SourceDataLine.
+ * - Uses Stereo (2-channel) 16-bit PCM by default (with automatic Mono fallback) so
+ *   VB-Audio Virtual Cable (CABLE Input) and all Windows WASAPI/DirectSound devices work reliably.
+ * - Non-deadlocking close(): writePcm() does not hold a monitor lock shared with close(),
+ *   preventing UI freezes when starting/stopping or switching devices.
  */
 class WindowsAudioOutput {
 
+    private val lifecycleLock = Any()
+
+    @Volatile
     private var activeLine: SourceDataLine? = null
+
+    @Volatile
+    private var activeChannels: Int = 2
+
     private var activeSampleRateHz: Int = -1
     private var activeDeviceId: String = ""
     private var activeLatencyMode: LatencyMode = LatencyMode.BALANCED
 
-    @Synchronized
+    private var stereoScratch = ByteArray(0)
+
     fun open(device: AudioOutputDevice, sampleRate: SampleRate, latencyMode: LatencyMode) {
-        if (activeLine != null &&
-            activeLine?.isOpen == true &&
-            activeSampleRateHz == sampleRate.hz &&
-            activeDeviceId == device.id &&
-            activeLatencyMode == latencyMode
-        ) {
-            return
+        synchronized(lifecycleLock) {
+            if (activeLine != null &&
+                activeLine?.isOpen == true &&
+                activeSampleRateHz == sampleRate.hz &&
+                activeDeviceId == device.id &&
+                activeLatencyMode == latencyMode
+            ) {
+                return
+            }
+
+            closeInternal()
+
+            // Try Stereo (2ch) first for universal VB-Cable & Windows compatibility, fallback to Mono (1ch)
+            val candidates = listOf(2, 1)
+            var lastError: Throwable? = null
+
+            for (channels in candidates) {
+                val frameBytes = 2 * channels
+                val format = AudioFormat(
+                    AudioFormat.Encoding.PCM_SIGNED,
+                    sampleRate.hz.toFloat(),
+                    16,
+                    channels,
+                    frameBytes,
+                    sampleRate.hz.toFloat(),
+                    false // Little-endian PCM16
+                )
+                val lineInfo = DataLine.Info(SourceDataLine::class.java, format)
+                try {
+                    val line: SourceDataLine = if (device.mixerInfo != null) {
+                        val mixer = AudioSystem.getMixer(device.mixerInfo)
+                        if (!mixer.isLineSupported(lineInfo)) continue
+                        mixer.getLine(lineInfo) as SourceDataLine
+                    } else {
+                        AudioSystem.getLine(lineInfo) as SourceDataLine
+                    }
+
+                    val bufferFrames = (latencyMode.targetBufferFrames + 2).coerceAtLeast(3)
+                    val bufferBytes = sampleRate.bytesPerFrame(latencyMode.frameDurationMs) * channels * bufferFrames
+
+                    line.open(format, bufferBytes)
+                    line.start()
+
+                    activeLine = line
+                    activeChannels = channels
+                    activeSampleRateHz = sampleRate.hz
+                    activeDeviceId = device.id
+                    activeLatencyMode = latencyMode
+                    return
+                } catch (t: Throwable) {
+                    lastError = t
+                }
+            }
+
+            throw IllegalStateException(
+                "Could not open audio device '${device.name}' at ${sampleRate.hz} Hz: ${lastError?.message ?: "unsupported format"}",
+                lastError
+            )
         }
-
-        close()
-
-        val format = AudioFormat(
-            AudioFormat.Encoding.PCM_SIGNED,
-            sampleRate.hz.toFloat(),
-            16,
-            1,
-            2,
-            sampleRate.hz.toFloat(),
-            false // Little-endian PCM16
-        )
-
-        val lineInfo = DataLine.Info(SourceDataLine::class.java, format)
-        val line: SourceDataLine = if (device.mixerInfo != null) {
-            val mixer = AudioSystem.getMixer(device.mixerInfo)
-            mixer.getLine(lineInfo) as SourceDataLine
-        } else {
-            AudioSystem.getLine(lineInfo) as SourceDataLine
-        }
-
-        // Low-latency ring buffer sized to match the selected latency mode
-        val bufferFrames = (latencyMode.targetBufferFrames + 2).coerceAtLeast(3)
-        val bufferBytes = sampleRate.bytesPerFrame(latencyMode.frameDurationMs) * bufferFrames
-
-        line.open(format, bufferBytes)
-        line.start()
-
-        activeLine = line
-        activeSampleRateHz = sampleRate.hz
-        activeDeviceId = device.id
-        activeLatencyMode = latencyMode
     }
 
-    @Synchronized
+    /**
+     * Writes 16-bit signed little-endian MONO PCM bytes to the active line.
+     * Automatically upmixes to Stereo (L=R) when the opened line is 2-channel.
+     */
     fun writePcm(pcmBytes: ByteArray, offset: Int = 0, length: Int = pcmBytes.size) {
         val line = activeLine ?: return
         if (!line.isOpen) return
-        line.write(pcmBytes, offset, length)
+        val channels = activeChannels
+
+        runCatching {
+            if (channels == 2) {
+                val stereoLen = length * 2
+                if (stereoScratch.size < stereoLen) {
+                    stereoScratch = ByteArray(stereoLen)
+                }
+                val dst = stereoScratch
+                var srcIdx = offset
+                var dstIdx = 0
+                val end = offset + (length and 0x7FFFFFFE)
+                while (srcIdx < end) {
+                    val lo = pcmBytes[srcIdx]
+                    val hi = pcmBytes[srcIdx + 1]
+                    dst[dstIdx] = lo
+                    dst[dstIdx + 1] = hi
+                    dst[dstIdx + 2] = lo
+                    dst[dstIdx + 3] = hi
+                    srcIdx += 2
+                    dstIdx += 4
+                }
+                line.write(dst, 0, dstIdx)
+            } else {
+                line.write(pcmBytes, offset, length)
+            }
+        }
     }
 
-    @Synchronized
     fun flush() {
         runCatching { activeLine?.flush() }
     }
 
-    @Synchronized
     fun close() {
+        synchronized(lifecycleLock) {
+            closeInternal()
+        }
+    }
+
+    private fun closeInternal() {
         val line = activeLine
         activeLine = null
         activeSampleRateHz = -1
+        activeDeviceId = ""
         if (line != null) {
             runCatching { line.stop() }
             runCatching { line.flush() }
@@ -106,14 +170,16 @@ class WindowsAudioOutput {
         )
 
         fun enumerateOutputDevices(): List<AudioOutputDevice> {
-            val testFormat = AudioFormat(48_000f, 16, 1, true, false)
-            val lineInfo = DataLine.Info(SourceDataLine::class.java, testFormat)
+            val stereoFormat = AudioFormat(48_000f, 16, 2, true, false)
+            val monoFormat = AudioFormat(48_000f, 16, 1, true, false)
+            val stereoInfo = DataLine.Info(SourceDataLine::class.java, stereoFormat)
+            val monoInfo = DataLine.Info(SourceDataLine::class.java, monoFormat)
             val devices = mutableListOf<AudioOutputDevice>()
 
             val mixers = AudioSystem.getMixerInfo()
             mixers.forEachIndexed { idx, info ->
                 val mixer = runCatching { AudioSystem.getMixer(info) }.getOrNull() ?: return@forEachIndexed
-                if (mixer.isLineSupported(lineInfo)) {
+                if (mixer.isLineSupported(stereoInfo) || mixer.isLineSupported(monoInfo)) {
                     val lower = "${info.name} ${info.description}".lowercase()
                     val isVirtual = VIRTUAL_CABLE_KEYWORDS.any { lower.contains(it) }
                     devices += AudioOutputDevice(
