@@ -14,6 +14,7 @@ on:
         default: "patch"
         type: choice
         options:
+          - none
           - patch
           - minor
           - major
@@ -44,10 +45,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           CURRENT_NAME=$(grep '^VERSION_NAME=' version.properties | cut -d'=' -f2 | tr -d '\r')
           CURRENT_CODE=$(grep '^VERSION_CODE=' version.properties | cut -d'=' -f2 | tr -d '\r')
 
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.bump_type }}" != "none" ]]; then
             IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_NAME"
             case "${{ inputs.bump_type }}" in
               major)
@@ -68,8 +71,6 @@ jobs:
 
             printf "VERSION_NAME=%s\nVERSION_CODE=%s\n" "$NEW_NAME" "$NEW_CODE" > version.properties
 
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add version.properties
             git commit -m "chore(release): bump version to v${NEW_NAME} [skip ci]"
             git push origin HEAD:main

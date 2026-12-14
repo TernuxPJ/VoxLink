@@ -4,17 +4,8 @@
   <p><strong>Ultra-low-latency Phone-to-PC Virtual Microphone built in 100% Kotlin Multiplatform &amp; Compose Multiplatform.</strong></p>
 
   <p>
-    <a href="https://github.com/oryvexofficial/VoxLink/releases/latest">
-      <img src="https://img.shields.io/github/v/release/oryvexofficial/VoxLink?style=flat-square&color=0A6CFF&labelColor=0E121A" alt="Latest Release" />
-    </a>
     <img src="https://img.shields.io/badge/Kotlin-2.1.20-0A6CFF?style=flat-square&labelColor=0E121A" alt="Kotlin 2.1.20" />
     <img src="https://img.shields.io/badge/Platforms-Android%20%7C%20Windows-34C759?style=flat-square&labelColor=0E121A" alt="Platforms" />
-    <a href="LICENSE">
-      <img src="https://img.shields.io/github/license/oryvexofficial/VoxLink?style=flat-square&color=1E2633&labelColor=0E121A" alt="MIT License" />
-    </a>
-    <a href="https://github.com/oryvexofficial/VoxLink/actions/workflows/release.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/oryvexofficial/VoxLink/release.yml?style=flat-square&label=CI%2FCD&labelColor=0E121A" alt="Build Status" />
-    </a>
   </p>
 </div>
 
@@ -50,7 +41,7 @@ VoxLink follows a strict three-module Kotlin Multiplatform structure:
 ## Quick Start
 
 ### 1. Install VoxLink on Windows
-1. Download `VoxLink-<Version>-Windows-x64-Setup.exe` (or `-Portable.zip`) from the [Latest Release](https://github.com/oryvexofficial/VoxLink/releases/latest).
+1. Download `VoxLink-<Version>-Windows-x64-Setup.exe` (or `-Portable.zip`) from the [Latest Release](https://github.com/TernuxPJ/VoxLink/releases/latest).
 2. Run the Inno Setup installer (no Java installation required — a minimal JRE is bundled).
 3. *(Recommended for Discord, OBS, Zoom, Teams)* Install **[VB-Audio Virtual Cable (VB-Cable)](https://vb-audio.com/Cable/)**.
 4. Open **VoxLink Receiver**, select **`CABLE Input (VB-Audio Virtual Cable)`** under **Audio Output Routing**, and click **Start Receiver**.

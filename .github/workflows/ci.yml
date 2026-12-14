@@ -1,0 +1,94 @@
+name: CI (Audit, Android & Windows)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-and-manifest-audit:
+    name: Repo & Android Manifest Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify version.properties format
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f version.properties
+          grep -Eq '^VERSION_NAME=[0-9]+\.[0-9]+\.[0-9]+$' version.properties
+          grep -Eq '^VERSION_CODE=[0-9]+$' version.properties
+
+      - name: Ensure no signing keystores are committed
+        shell: bash
+        run: |
+          set -euo pipefail
+          FOUND=$(find . -not -path './.git/*' \( -name '*.jks' -o -name '*.keystore' -o -name '*.p12' \))
+          if [[ -n "$FOUND" ]]; then
+            echo "ERROR: Keystore files must never be committed:"
+            echo "$FOUND"
+            exit 1
+          fi
+
+      - name: Run Play Protect Manifest & Network Security Audit
+        shell: bash
+        run: |
+          python3 scripts/verify_android_manifest.py \
+            androidApp/src/main/AndroidManifest.xml \
+            androidApp/src/main/res/xml/network_security_config.xml
+
+  android-ci:
+    name: Android Debug Build & Shared Tests
+    needs: repo-and-manifest-audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Run shared unit tests & assemble Android debug APK
+        shell: bash
+        run: gradle :shared:jvmTest :androidApp:assembleDebug --no-daemon
+
+  windows-ci:
+    name: Windows Desktop Compile & Check
+    needs: repo-and-manifest-audit
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Compile & verify Windows desktop app
+        shell: pwsh
+        run: gradle :desktopApp:compileKotlin :desktopApp:check --no-daemon
