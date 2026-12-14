@@ -182,7 +182,7 @@ jobs:
           echo "$VERIFY_OUTPUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
           echo "$VERIFY_OUTPUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
 
-          ACTUAL_SHA=$(echo "$VERIFY_OUTPUT" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr '[:upper:]' '[:lower:]' | tr -d ':')
+          ACTUAL_SHA=$(echo "$VERIFY_OUTPUT" | grep -m1 -E "certificate SHA-256 digest:" | awk '{print $NF}' | tr '[:upper:]' '[:lower:]' | tr -d ':')
           EXPECTED_CLEAN=$(echo "$EXPECTED_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ': ')
 
           if [[ "$ACTUAL_SHA" != "$EXPECTED_CLEAN" ]]; then
