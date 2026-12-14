@@ -156,7 +156,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle :androidApp:assembleRelease :androidApp:bundleRelease --no-daemon
+          gradle :androidApp:assembleRelease --no-daemon
+          gradle :androidApp:bundleRelease --no-daemon
 
       - name: Audit merged release AndroidManifest.xml
         shell: bash
@@ -172,33 +173,34 @@ jobs:
           EXPECTED_SHA256: ${{ secrets.ANDROID_EXPECTED_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          APK_PATH="androidApp/build/outputs/apk/release/androidApp-release.apk"
           APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name "apksigner" | sort -V | tail -n 1)
           echo "Using apksigner: $APKSIGNER"
-
-          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")
-          echo "$VERIFY_OUTPUT"
-
-          echo "$VERIFY_OUTPUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
-          echo "$VERIFY_OUTPUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
-
-          ACTUAL_SHA=$(echo "$VERIFY_OUTPUT" | grep -m1 -E "certificate SHA-256 digest:" | awk '{print $NF}' | tr '[:upper:]' '[:lower:]' | tr -d ':')
           EXPECTED_CLEAN=$(echo "$EXPECTED_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ': ')
 
-          if [[ "$ACTUAL_SHA" != "$EXPECTED_CLEAN" ]]; then
-            echo "FATAL: Certificate SHA-256 mismatch!"
-            echo "  Expected: $EXPECTED_CLEAN"
-            echo "  Actual:   $ACTUAL_SHA"
-            exit 1
-          fi
-          echo "Signature v2/v3 and SHA-256 certificate pin verified successfully."
+          for ABI in arm64-v8a armeabi-v7a universal; do
+            APK_PATH="androidApp/build/outputs/apk/release/androidApp-${ABI}-release.apk"
+            echo "=== Verifying $APK_PATH ==="
+            test -f "$APK_PATH"
+            VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")
+            echo "$VERIFY_OUTPUT"
+            echo "$VERIFY_OUTPUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            echo "$VERIFY_OUTPUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            ACTUAL_SHA=$(echo "$VERIFY_OUTPUT" | grep -m1 -E "certificate SHA-256 digest:" | awk '{print $NF}' | tr '[:upper:]' '[:lower:]' | tr -d ':')
+            if [[ "$ACTUAL_SHA" != "$EXPECTED_CLEAN" ]]; then
+              echo "FATAL: Certificate SHA-256 mismatch on $ABI!"
+              exit 1
+            fi
+          done
+          echo "All 3 APKs (arm64-v8a, armeabi-v7a, universal) verified for v2/v3 + SHA-256 pin."
 
       - name: Stage named Android release artifacts
         shell: bash
         run: |
           mkdir -p release_artifacts
           VER="${{ needs.version-and-tag.outputs.version_name }}"
-          cp androidApp/build/outputs/apk/release/androidApp-release.apk "release_artifacts/VoxLink-${VER}-Android-release.apk"
+          cp androidApp/build/outputs/apk/release/androidApp-arm64-v8a-release.apk "release_artifacts/VoxLink-${VER}-Android-arm64-v8a.apk"
+          cp androidApp/build/outputs/apk/release/androidApp-armeabi-v7a-release.apk "release_artifacts/VoxLink-${VER}-Android-armeabi-v7a.apk"
+          cp androidApp/build/outputs/apk/release/androidApp-universal-release.apk "release_artifacts/VoxLink-${VER}-Android-universal.apk"
           cp androidApp/build/outputs/bundle/release/androidApp-release.aab "release_artifacts/VoxLink-${VER}-Android-release.aab"
 
       - name: Upload Android artifacts

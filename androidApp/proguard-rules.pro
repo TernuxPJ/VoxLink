@@ -17,3 +17,6 @@
 
 # Keep shared packet & protocol enum values
 -keep enum com.oryvex.voxlink.shared.protocol.** { *; }
+
+# Keep class/method names transparent for Google Play Protect static analysis
+-dontobfuscate
