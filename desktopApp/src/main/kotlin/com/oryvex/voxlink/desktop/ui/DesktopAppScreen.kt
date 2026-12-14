@@ -102,6 +102,7 @@ fun DesktopAppScreen(server: WindowsStreamServer) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(VoxPalette.ObsidianBg)
             .background(VoxPalette.screenBackgroundBrush(ambientGlow))
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

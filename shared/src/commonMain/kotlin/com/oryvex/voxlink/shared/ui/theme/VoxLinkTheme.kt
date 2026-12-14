@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +48,8 @@ object VoxPalette {
 
     fun screenBackgroundBrush(glowColor: Color): Brush = Brush.verticalGradient(
         colorStops = arrayOf(
-            0.0f to glowColor.copy(alpha = 0.14f),
-            0.28f to ObsidianDeep,
+            0.0f to glowColor.copy(alpha = 0.16f).compositeOver(ObsidianDeep),
+            0.26f to ObsidianDeep,
             1.0f to ObsidianBg
         )
     )

@@ -135,6 +135,7 @@ fun AndroidAppScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(VoxPalette.ObsidianBg)
             .background(VoxPalette.screenBackgroundBrush(ambientGlow))
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
